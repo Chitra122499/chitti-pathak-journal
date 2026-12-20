@@ -14,9 +14,53 @@
 <body>
 
 <!-- ══════════════════════════════════════════════════════
+     INTRO — closed diary, click to open
+════════════════════════════════════════════════════════ -->
+<div id="intro-screen" class="screen active">
+  <div class="intro-scene">
+    <div class="intro-book" id="intro-book" onclick="openDiaryIntro()">
+
+      <!-- The closed book body (back cover + pages stack) -->
+      <div class="ibook-body">
+        <!-- Page edges stacked effect -->
+        <div class="ibook-pages-edge"></div>
+        <!-- Back cover -->
+        <div class="ibook-back-cover"></div>
+      </div>
+
+      <!-- The front cover — flips open -->
+      <div class="ibook-cover" id="ibook-cover">
+        <div class="ibook-cover-front">
+          <!-- Spine strip -->
+          <div class="ibook-spine-strip"></div>
+          <!-- Cover face -->
+          <div class="ibook-cover-face">
+            <div class="ibook-cover-ornament">✦</div>
+            <div class="ibook-cover-title">Our Diary</div>
+            <div class="ibook-cover-subtitle">Chitti &amp; Pathak</div>
+            <div class="ibook-cover-year">2026</div>
+            <div class="ibook-cover-ornament">✦</div>
+          </div>
+        </div>
+        <!-- Inside of front cover (visible when open) -->
+        <div class="ibook-cover-inside">
+          <p class="ibook-inside-text">This diary belongs to<br/>two hearts, one story.</p>
+        </div>
+      </div>
+
+      <!-- Tap hint -->
+      <div class="ibook-tap-hint" id="ibook-tap-hint">
+        <span class="ibook-tap-pulse"></span>
+        Tap to open
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
      LOGIN SCREEN
 ════════════════════════════════════════════════════════ -->
-<div id="login-screen" class="screen active">
+<div id="login-screen" class="screen">
   <div class="login-card">
     <div class="login-card-inner">
     <div class="login-logo">📔</div>
@@ -417,5 +461,35 @@
 
 <script src="supabase-config.js"></script>
 <script src="app.js"></script>
+
+<script>
+/* ── INTRO: open the diary ── */
+function openDiaryIntro() {
+  const cover  = document.getElementById('ibook-cover');
+  const hint   = document.getElementById('ibook-tap-hint');
+  const intro  = document.getElementById('intro-screen');
+  const login  = document.getElementById('login-screen');
+
+  // Hide tap hint
+  hint.style.opacity = '0';
+
+  // Flip the cover open
+  cover.classList.add('opening');
+
+  // After cover finishes flipping, cross-fade to login
+  setTimeout(function () {
+    intro.style.transition = 'opacity .55s ease';
+    intro.style.opacity    = '0';
+    login.classList.add('active');
+    login.style.opacity = '0';
+    login.style.transition = 'opacity .55s ease';
+    setTimeout(function () {
+      login.style.opacity = '1';
+      intro.classList.remove('active');
+      intro.style.display = 'none';
+    }, 100);
+  }, 950);
+}
+</script>
 </body>
 </html>
