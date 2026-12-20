@@ -18,9 +18,10 @@
 ════════════════════════════════════════════════════════ -->
 <div id="login-screen" class="screen active">
   <div class="login-card">
+    <div class="login-card-inner">
     <div class="login-logo">📔</div>
     <h1>Our Diary</h1>
-    <p class="login-subtitle">Chitti &amp; Pathak</p>
+    <p class="login-subtitle">~ Chitti &amp; Pathak ~</p>
     <div class="login-form">
       <label>Who are you?</label>
       <div class="user-select">
@@ -36,6 +37,7 @@
       <input type="password" id="pin-input" placeholder="Enter your PIN" maxlength="6" />
       <button class="btn-primary" onclick="login()">Open Diary ✦</button>
       <p id="login-error" class="error-msg"></p>
+    </div>
     </div>
   </div>
 </div>
@@ -91,7 +93,9 @@
             <div class="att-slot-label checkin-label">🟢 Day In</div>
             <!-- idle -->
             <div id="my-checkin-idle" class="att-slot-idle">
-              <button class="att-snap-btn checkin-snap" onclick="startCapture('checkin')">📷 Snap</button>
+              <button class="att-snap-btn checkin-snap" onclick="startCapture('checkin')">
+                <div class="att-snap-btn-inner"><span>📷</span><span>Day In</span></div>
+              </button>
             </div>
             <!-- preview -->
             <div id="my-checkin-preview-wrap" class="hidden">
@@ -129,7 +133,9 @@
           <div class="att-photo-slot" id="my-checkout-slot">
             <div class="att-slot-label checkout-label">🔴 Day Out</div>
             <div id="my-checkout-idle" class="att-slot-idle">
-              <button class="att-snap-btn checkout-snap" onclick="startCapture('checkout')">📷 Snap</button>
+              <button class="att-snap-btn checkout-snap" onclick="startCapture('checkout')">
+                <div class="att-snap-btn-inner"><span>📷</span><span>Day Out</span></div>
+              </button>
             </div>
             <div id="my-checkout-preview-wrap" class="hidden">
               <div class="att-photo-wrap">
@@ -165,7 +171,9 @@
           <div class="att-photo-slot" id="my-home-slot">
             <div class="att-slot-label home-label">🏠 Home</div>
             <div id="my-home-idle" class="att-slot-idle">
-              <button class="att-snap-btn home-snap" onclick="markReachedHome()">🏠 I'm Home</button>
+              <button class="att-snap-btn home-snap" onclick="markReachedHome()">
+                <div class="att-snap-btn-inner"><span>🏠</span><span>I'm Home</span></div>
+              </button>
             </div>
             <div id="my-home-done" class="att-done-state hidden">
               <div class="home-done-card">
