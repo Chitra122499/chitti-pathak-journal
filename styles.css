@@ -1276,3 +1276,101 @@ html,body{
 
 /* Mirror front-camera preview so it feels like a selfie (natural orientation) */
 .camera-viewfinder video.mirror { transform: scaleX(-1); }
+
+/* ═══════════════════════════════════════════
+   DAY NAVIGATION — prev/next page arrows
+═══════════════════════════════════════════ */
+.diary-page-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  z-index: 1;
+}
+
+.dpnav-btn {
+  background: rgba(255,255,255,.10);
+  border: 1px solid rgba(255,255,255,.20);
+  color: var(--g3);
+  width: 32px; height: 32px;
+  border-radius: 50%;
+  font-size: 20px; line-height: 1;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: all .2s;
+  font-family: serif;
+}
+.dpnav-btn:hover:not(:disabled) {
+  background: rgba(255,255,255,.22);
+  color: var(--g4);
+  transform: scale(1.1);
+}
+.dpnav-btn:disabled {
+  opacity: .3;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.dpnav-label {
+  font-family: 'Caveat', cursive;
+  font-size: 15px;
+  font-weight: 700;
+  color: rgba(252,232,152,.75);
+  min-width: 72px;
+  text-align: center;
+  letter-spacing: .3px;
+}
+
+/* ── Page-turn animation ── */
+@keyframes turnForward {
+  0%   { transform: perspective(1200px) rotateY(0deg);    opacity: 1; }
+  45%  { transform: perspective(1200px) rotateY(-12deg);  opacity: .6; }
+  55%  { transform: perspective(1200px) rotateY(12deg);   opacity: .6; }
+  100% { transform: perspective(1200px) rotateY(0deg);    opacity: 1; }
+}
+@keyframes turnBack {
+  0%   { transform: perspective(1200px) rotateY(0deg);   opacity: 1; }
+  45%  { transform: perspective(1200px) rotateY(12deg);  opacity: .6; }
+  55%  { transform: perspective(1200px) rotateY(-12deg); opacity: .6; }
+  100% { transform: perspective(1200px) rotateY(0deg);   opacity: 1; }
+}
+
+.diary-pages.turn-forward {
+  animation: turnForward .45s ease-in-out;
+}
+.diary-pages.turn-back {
+  animation: turnBack .45s ease-in-out;
+}
+
+/* ── Past-day read-only overlay ── */
+.diary-pages.past-day .diary-page-left .att-snap-btn,
+.diary-pages.past-day .diary-page-left .diary-save-btn,
+.diary-pages.past-day .diary-page-left .upload-zone,
+.diary-pages.past-day #my-home-idle {
+  pointer-events: none;
+  opacity: .45;
+}
+
+/* ═══════════════════════════════════════════
+   PHOTO CARD — uploader name always visible
+═══════════════════════════════════════════ */
+.photo-card-uploader {
+  position: absolute;
+  bottom: 2px; left: 0; right: 0;
+  text-align: center;
+  font-family: 'Caveat', cursive;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--i3);
+  letter-spacing: .2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 4px;
+  line-height: 1.6;
+}
+
+/* Make overlay always show action buttons (not just on hover) on touch devices */
+@media (hover: none) {
+  .photo-card-overlay { opacity: 1; }
+}

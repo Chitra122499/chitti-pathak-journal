@@ -106,14 +106,22 @@
           <span id="diary-date-display" class="diary-date-display"></span>
         </div>
       </div>
+
+      <!-- ── PAGE NAVIGATION ── -->
+      <div class="diary-page-nav">
+        <button class="dpnav-btn" id="btn-prev-day" onclick="goDay(-1)" title="Previous day">‹</button>
+        <span class="dpnav-label" id="dpnav-label">Today</span>
+        <button class="dpnav-btn" id="btn-next-day" onclick="goDay(1)"  title="Next day">›</button>
+      </div>
+
       <div class="diary-cover-right">
         <span id="header-user" class="diary-user-pill"></span>
         <button class="diary-logout-btn" onclick="logout()" title="Logout">⎋</button>
       </div>
     </div>
 
-    <!-- ══ TWO-PAGE SPREAD ══ -->
-    <div class="diary-pages">
+    <!-- ══ PAGE-TURN WRAPPER ══ -->
+    <div id="diary-pages" class="diary-book-wrap diary-pages">
 
       <!-- ════ LEFT PAGE — MY SIDE ════ -->
       <div class="diary-page diary-page-left">
@@ -430,7 +438,7 @@
         <div class="page-number page-number-right">2</div>
       </div><!-- end right page -->
 
-    </div><!-- end diary-pages -->
+    </div><!-- end diary-pages / book-wrap -->
 
   </div><!-- end diary-wrap -->
 

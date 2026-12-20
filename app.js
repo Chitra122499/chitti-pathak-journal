@@ -12,6 +12,116 @@ let pending = { checkin: null, checkout: null };
 
 const AVATARS = { Chitti: "🔒", Pathak: "🔑" };
 
+// ── Viewed day (can differ from todayKey when browsing history) ──
+let viewKey = "";
+
+// ══════════════════════════════════════════════════════════
+//  DAY NAVIGATION — page turn between diary days
+// ══════════════════════════════════════════════════════════
+
+function updateDateDisplay() {
+  const isToday = viewKey === todayKey;
+
+  // Cover strip date
+  document.getElementById("diary-date-display").textContent = formatDisplayDate(viewKey);
+
+  // Corner dates
+  const bd = formatDisplayDate(viewKey);
+  const bdL = document.getElementById("dpage-date-left");
+  const bdR = document.getElementById("dpage-date-right");
+  if (bdL) bdL.textContent = bd;
+  if (bdR) bdR.textContent = bd;
+
+  // Nav label
+  const lbl = document.getElementById("dpnav-label");
+  if (lbl) {
+    const yesterday = new Date(getNowIST().getTime() - 86400000).toISOString().slice(0,10);
+    if (isToday)           lbl.textContent = "Today";
+    else if (viewKey === yesterday) lbl.textContent = "Yesterday";
+    else                   lbl.textContent = formatDisplayDate(viewKey).split(",")[0]; // just weekday
+  }
+
+  // Hide "next" button if already on today
+  const nextBtn = document.getElementById("btn-next-day");
+  if (nextBtn) nextBtn.disabled = isToday;
+
+  // Lock UI only applies to today
+  checkLockedUI();
+}
+
+function goDay(delta) {
+  const pages = document.getElementById("diary-pages");
+  const dir   = delta > 0 ? "turn-forward" : "turn-back";
+
+  // Animate page turn
+  pages.classList.add(dir);
+  pages.addEventListener("animationend", function handler() {
+    pages.classList.remove(dir);
+    pages.removeEventListener("animationend", handler);
+  }, { once: true });
+
+  // Shift the view date
+  const [y, m, d] = viewKey.split("-").map(Number);
+  const newDate   = new Date(y, m - 1, d + delta);
+  viewKey = newDate.toISOString().slice(0, 10);
+
+  updateDateDisplay();
+  clearPageContent();
+
+  // Mark as past-day (read-only) if not today
+  const pages = document.getElementById("diary-pages");
+  if (viewKey !== todayKey) {
+    pages.classList.add("past-day");
+  } else {
+    pages.classList.remove("past-day");
+  }
+
+  loadAttendance();
+  loadJournal();
+  loadGallery();
+}
+
+function clearPageContent() {
+  // Clear attendance
+  ["checkin","checkout"].forEach(function(t) {
+    const idle = document.getElementById("my-" + t + "-idle");
+    const done = document.getElementById("my-" + t + "-done");
+    const prev = document.getElementById("my-" + t + "-preview-wrap");
+    if (idle) idle.classList.remove("hidden");
+    if (done) done.classList.add("hidden");
+    if (prev) prev.classList.add("hidden");
+    const theirEmpty = document.getElementById("their-" + t + "-empty");
+    const theirDone  = document.getElementById("their-" + t + "-done");
+    if (theirEmpty) theirEmpty.classList.remove("hidden");
+    if (theirDone)  theirDone.classList.add("hidden");
+  });
+  // Home
+  const myHomeIdle = document.getElementById("my-home-idle");
+  const myHomeDone = document.getElementById("my-home-done");
+  if (myHomeIdle) myHomeIdle.classList.remove("hidden");
+  if (myHomeDone) myHomeDone.classList.add("hidden");
+  const theirHomeEmpty = document.getElementById("their-home-empty");
+  const theirHomeDone  = document.getElementById("their-home-done");
+  if (theirHomeEmpty) theirHomeEmpty.classList.remove("hidden");
+  if (theirHomeDone)  theirHomeDone.classList.add("hidden");
+  // Duration
+  document.getElementById("my-duration-card").classList.add("hidden");
+  document.getElementById("their-duration-card").classList.add("hidden");
+  // Journal
+  document.getElementById("my-journal-text").value = "";
+  document.getElementById("my-journal-chars").textContent = "0 / 1000";
+  document.getElementById("my-journal-saved").classList.add("hidden");
+  document.getElementById("their-journal-text").innerHTML =
+    '<span class="diary-placeholder">✦ Waiting for their words…</span>';
+  const footer = document.getElementById("their-journal-footer");
+  if (footer) footer.style.display = "none";
+  const reactCard = document.getElementById("my-journal-reactions-card");
+  if (reactCard) reactCard.classList.add("hidden");
+  // Reset attState
+  attState.my = {}; attState.their = {};
+  pending = { checkin: null, checkout: null };
+}
+
 // ── BOOT ─────────────────────────────────────────────────
 window.addEventListener("load", function () {
   sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON);
@@ -101,28 +211,18 @@ function logout() {
 function enterApp() {
   otherUser = currentUser === "Chitti" ? "Pathak" : "Chitti";
   todayKey  = getJournalDayKey();
+  viewKey   = todayKey;   // start on today
 
   document.getElementById("login-screen").classList.remove("active");
   document.getElementById("app-screen").classList.add("active");
 
-  // Header / cover strip
-  document.getElementById("header-user").textContent    = AVATARS[currentUser] + " " + currentUser;
-  document.getElementById("diary-date-display").textContent = formatDisplayDate(todayKey);
+  document.getElementById("header-user").textContent = AVATARS[currentUser] + " " + currentUser;
 
-  // Page author strips
   document.getElementById("my-page-avatar").textContent    = AVATARS[currentUser];
   document.getElementById("my-page-name").textContent      = currentUser;
   document.getElementById("their-page-avatar").textContent = AVATARS[otherUser];
   document.getElementById("their-page-name").textContent   = otherUser;
 
-  // Corner dates on pages
-  const bookDate = formatDisplayDate(todayKey);
-  const bdL = document.getElementById("dpage-date-left");
-  const bdR = document.getElementById("dpage-date-right");
-  if (bdL) bdL.textContent = bookDate;
-  if (bdR) bdR.textContent = bookDate;
-
-  // Also keep my-journal-avatar/name in sync for reactions display
   const mja = document.getElementById("my-journal-avatar");
   const mjn = document.getElementById("my-journal-name");
   const tja = document.getElementById("their-journal-avatar");
@@ -131,6 +231,8 @@ function enterApp() {
   if (mjn) mjn.textContent = currentUser;
   if (tja) tja.textContent = AVATARS[otherUser];
   if (tjn) tjn.textContent = otherUser;
+
+  updateDateDisplay();
 
   checkLockedUI();
   setInterval(checkLockedUI, 60000);
@@ -562,7 +664,7 @@ async function markReachedHome() {
 async function loadAttendance() {
   const { data } = await sb.from("attendance")
     .select("*")
-    .eq("day_key", todayKey);
+    .eq("day_key", viewKey);
   if (!data) return;
   applyAttendanceRows(data);
 }
@@ -730,14 +832,12 @@ function showNotifBanner(msg) {
 async function loadJournal() {
   const { data } = await sb.from("journal")
     .select("*")
-    .eq("day_key", todayKey);
+    .eq("day_key", viewKey);
   if (!data) return;
   data.forEach(function (row) {
     if (row.user_name === currentUser) renderMyJournalRow(row);
     else                               renderTheirJournalRow(row);
   });
-
-  // Load reactions + replies
   loadReactions();
   loadReplies();
 }
@@ -791,10 +891,9 @@ function renderTheirJournalRow(row) {
 async function loadReactions() {
   const { data } = await sb.from("reactions")
     .select("*")
-    .eq("day_key", todayKey)
+    .eq("day_key", viewKey)
     .eq("target_user", currentUser);
   if (!data || !data.length) return;
-
   document.getElementById("my-journal-reactions-card").classList.remove("hidden");
   document.getElementById("my-journal-reactions").innerHTML = data
     .map(r => `<span class="reaction-chip">${r.emoji} <b>${r.from_user}</b></span>`)
@@ -804,11 +903,10 @@ async function loadReactions() {
 async function loadReplies() {
   const { data } = await sb.from("replies")
     .select("*")
-    .eq("day_key", todayKey)
+    .eq("day_key", viewKey)
     .eq("target_user", currentUser)
     .order("created_at", { ascending: true });
   if (!data || !data.length) return;
-
   document.getElementById("my-journal-reactions-card").classList.remove("hidden");
   document.getElementById("my-journal-replies").innerHTML = data
     .map(r => `<div class="reply-item"><div class="reply-author">${escHtml(r.from_user)}</div>${escHtml(r.reply_text)}</div>`)
@@ -1103,27 +1201,43 @@ function readFileAsDataUrl(file) {
 }
 
 // ══════════════════════════════════════════════════════════
-//  SUBSCRIBE GALLERY — realtime for both users
+//  SUBSCRIBE GALLERY — realtime + polling fallback
 // ══════════════════════════════════════════════════════════
+let _galleryPollTimer = null;
+
 function subscribeGallery() {
-  sb.channel("gallery-photos-changes")
+  // Realtime channel
+  sb.channel("gallery-realtime")
     .on("postgres_changes", {
-      event:  "*",          // INSERT, UPDATE, DELETE
+      event:  "*",
       schema: "public",
       table:  "photos"
     }, function () {
-      // Any change to photos table — reload gallery for both users
       loadGallery();
     })
-    .subscribe();
+    .subscribe(function (status) {
+      if (status === "SUBSCRIBED") {
+        console.log("Gallery realtime connected");
+      }
+    });
+
+  // Polling fallback every 8 seconds — catches cases where
+  // realtime fails silently (firewall, Supabase plan limits, etc.)
+  clearInterval(_galleryPollTimer);
+  _galleryPollTimer = setInterval(loadGallery, 8000);
 }
 
 // ══════════════════════════════════════════════════════════
-//  LOAD GALLERY
+//  LOAD GALLERY — shared between both users
 // ══════════════════════════════════════════════════════════
 async function loadGallery() {
   const grid = document.getElementById("photos-grid");
-  grid.innerHTML = `<div class="empty-photos"><span>⏳</span><p>Loading…</p></div>`;
+  if (!grid) return;
+
+  // Only show loading state on first load (grid is currently empty)
+  if (!galleryPhotos.length) {
+    grid.innerHTML = `<div class="empty-photos"><span style="font-size:28px;opacity:.4">⏳</span><p>Loading…</p></div>`;
+  }
 
   const { data, error } = await sb
     .from("photos")
@@ -1131,10 +1245,12 @@ async function loadGallery() {
     .order("created_at", { ascending: false });
 
   if (error) {
-    // Table likely doesn't exist yet — show setup reminder
-    grid.innerHTML = `<div class="empty-photos"><span>⚙️</span>
-      <p><b>One-time setup needed.</b><br>
-      Run the SQL in <code>supabase-setup.sql</code> and create a public storage bucket named <b>gallery-photos</b> in your Supabase dashboard.</p></div>`;
+    grid.innerHTML = `<div class="empty-photos">
+      <span style="font-size:28px;opacity:.4">⚙️</span>
+      <p style="font-family:Lora,serif;font-size:13px;color:#9a7855">
+        <b>Setup needed:</b> Run the SQL in <code>supabase-setup.sql</code>
+        and create a public Storage bucket named <b>gallery-photos</b>.
+      </p></div>`;
     console.error("photos table error:", error);
     return;
   }
@@ -1143,37 +1259,38 @@ async function loadGallery() {
   selectedPhotoIds.clear();
   updateSelectBar();
 
+  const zipBtn = document.getElementById("btn-download-zip");
+  if (zipBtn) zipBtn.disabled = galleryPhotos.length === 0;
+
   if (!galleryPhotos.length) {
-    grid.innerHTML = `<div class="empty-photos"><span>🖼️</span><p>No photos yet. Upload some above!</p></div>`;
-    document.getElementById("btn-download-zip").disabled = true;
+    grid.innerHTML = `<div class="empty-photos"><span>🖼️</span><p>No photos yet — upload some!</p></div>`;
     return;
   }
 
-  document.getElementById("btn-download-zip").disabled = false;
-
-  grid.innerHTML = galleryPhotos.map(p => `
-    <div class="photo-card" id="pcard-${p.id}"
-         onclick="toggleSelect(${p.id})">
+  grid.innerHTML = galleryPhotos.map(p => {
+    const uploaderLabel = `${AVATARS[p.uploaded_by] || ""} ${escHtml(p.uploaded_by)}`;
+    const isOwner = p.uploaded_by === currentUser;
+    return `
+    <div class="photo-card" id="pcard-${p.id}" onclick="toggleSelect(${p.id})">
       <img src="${p.photo_url}" loading="lazy" alt="${escHtml(p.file_name)}" />
       <div class="photo-card-check"></div>
+      <!-- Uploader tag — always visible at bottom of polaroid -->
+      <div class="photo-card-uploader">${uploaderLabel}</div>
       <div class="photo-card-overlay">
-        <div class="photo-card-meta">
-          <span class="photo-card-name">${escHtml(p.file_name)}</span>
-          <span class="photo-card-by">${AVATARS[p.uploaded_by] || ""} ${escHtml(p.uploaded_by)}</span>
-        </div>
         <div class="photo-card-actions">
-          <button class="photo-action-btn" title="View full size"
-                  onclick="event.stopPropagation(); openLightbox(${p.id})">🔍</button>
+          <button class="photo-action-btn" title="View"
+            onclick="event.stopPropagation(); openLightbox(${p.id})">🔍</button>
           <a class="photo-action-btn" href="${p.photo_url}"
-             download="${escHtml(p.file_name)}" target="_blank"
-             onclick="event.stopPropagation()" title="Download">⬇</a>
-          ${p.uploaded_by === currentUser
+            download="${escHtml(p.file_name)}" target="_blank"
+            onclick="event.stopPropagation()" title="Download this photo">⬇</a>
+          ${isOwner
             ? `<button class="photo-action-btn delete" title="Delete"
-                       onclick="event.stopPropagation(); deletePhoto(${p.id}, '${escHtml(p.storage_path)}')">🗑</button>`
+                onclick="event.stopPropagation(); deletePhoto(${p.id}, '${escHtml(p.storage_path)}')">🗑</button>`
             : ""}
         </div>
       </div>
-    </div>`).join("");
+    </div>`;
+  }).join("");
 }
 
 // ══════════════════════════════════════════════════════════
