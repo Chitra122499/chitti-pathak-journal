@@ -10,7 +10,7 @@ let isLocked    = false;
 
 let pending = { checkin: null, checkout: null };
 
-const AVATARS = { Chitti: "🌸", Pathak: "🌿" };
+const AVATARS = { Chitti: "🔒", Pathak: "🔑" };
 
 // ── BOOT ─────────────────────────────────────────────────
 window.addEventListener("load", function () {
