@@ -163,15 +163,29 @@ window.addEventListener("load", function () {
 });
 
 // ── DATE HELPERS ─────────────────────────────────────────
-function getNowIST() {
-  const now = new Date();
-  return new Date(now.getTime() + now.getTimezoneOffset() * 60000 + 5.5 * 3600000);
+// Current date/time parts in India, independent of the device's timezone
+function getISTParts() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hour12: false
+  }).formatToParts(new Date());
+  const get = t => parts.find(p => p.type === t).value;
+  return {
+    key:    `${get("year")}-${get("month")}-${get("day")}`,
+    hour:   Number(get("hour")) % 24,
+    minute: Number(get("minute"))
+  };
 }
 
+function getNowIST() {
+  const p = getISTParts();
+  return { getHours: () => p.hour, getMinutes: () => p.minute, key: p.key };
+}
+
+// Diary day = today's calendar date in India (new page at midnight IST)
 function getJournalDayKey() {
-  const ist  = getNowIST();
-  const base = ist.getHours() < 2 ? new Date(ist.getTime() - 86400000) : ist;
-  return base.toISOString().slice(0, 10);
+  return getISTParts().key;
 }
 
 function formatDisplayDate(key) {
@@ -249,6 +263,12 @@ function enterApp() {
   checkLockedUI();
   setInterval(checkLockedUI, 60000);
   setInterval(checkNewDay, 30000);
+  // Backup refresh in case a realtime update is missed
+  setInterval(function () {
+    if (document.hidden) return;
+    loadAttendance();
+    loadJournal();
+  }, 10000);
   setInterval(runAutoDelete, 60000);
   runAutoDelete();
 
@@ -281,8 +301,8 @@ function checkNewDay() {
 }
 
 function checkLockedUI() {
-  const h = getNowIST().getHours();
-  isLocked = h >= 0 && h < 2;
+  // Saving is always allowed on today's page
+  isLocked = false;
 }
 
 // ══════════════════════════════════════════════════════════
@@ -943,7 +963,7 @@ async function loadReplies() {
 }
 
 async function saveJournal() {
-  if (isLocked) { showToast("🔒 Locked until 2AM IST"); return; }
+  if (viewKey !== todayKey) { showToast("You can only write on today's page"); return; }
   const text = document.getElementById("my-journal-text").value.trim();
   if (!text) { showToast("Write something first!"); return; }
 
@@ -958,10 +978,10 @@ async function saveJournal() {
     updated_at: new Date().toISOString()
   }, { onConflict: "day_key,user_name" });
 
-  btn.innerHTML = "Save Entry";
+  btn.innerHTML = "Save ✦";
   btn.disabled  = false;
 
-  if (error) { showToast("❌ Save failed."); console.error(error); return; }
+  if (error) { showToast("❌ Save failed: " + (error.message || "check connection")); console.error(error); return; }
   document.getElementById("my-journal-saved").classList.remove("hidden");
   showToast("✍️ Entry saved!");
   // Notify other person that diary was updated
@@ -1068,8 +1088,7 @@ async function runAutoDelete() {
   const ist = getNowIST();
   if (ist.getHours() !== 2 || ist.getMinutes() > 4) return;
 
-  const prev       = new Date(ist.getTime() - 86400000);
-  const expiredKey = prev.toISOString().slice(0, 10);
+  const expiredKey = shiftDayKey(ist.key, -1);
 
   // Delete attendance photos that were NOT favourited
   const { data: rows } = await sb.from("attendance")
@@ -1155,38 +1174,28 @@ async function uploadFiles(files) {
   wrap.classList.remove("hidden");
   bar.style.width = "0%";
 
-  let done = 0;
+  let processed = 0, done = 0, lastError = "";
   const total = files.length;
 
   for (const file of files) {
     label.textContent   = `Uploading "${file.name}"…`;
-    counter.textContent = `${done} / ${total}`;
+    counter.textContent = `${processed} / ${total}`;
 
     try {
-      // Compress before upload (max 1200px wide, quality 0.82)
+      // Compress before upload (max 1600px wide)
       const dataUrl    = await readFileAsDataUrl(file);
-      const compressed = await compressImage(dataUrl, 1200, 0.82);
+      const compressed = await compressImage(dataUrl, 1600, 0.85);
       const blob       = dataUrlToBlob(compressed);
 
-      const safeName   = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const storagePath = `${currentUser}/${Date.now()}_${safeName}`;
+      const safeName    = file.name.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9._-]/g, "_") + ".jpg";
+      const storagePath = `${GALLERY_PREFIX}${currentUser}/${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${safeName}`;
 
       const { error: uploadErr } = await sb.storage
-        .from("gallery-photos")
+        .from(GALLERY_BUCKET)
         .upload(storagePath, blob, { contentType: "image/jpeg", upsert: false });
+      if (uploadErr) throw uploadErr;
 
-      if (uploadErr) {
-        if (uploadErr.message && uploadErr.message.includes("Bucket not found")) {
-          showToast("⚙️ Create the 'gallery-photos' bucket in Supabase first!");
-          wrap.classList.add("hidden");
-          return;
-        }
-        throw uploadErr;
-      }
-
-      const { data: urlData } = sb.storage
-        .from("gallery-photos")
-        .getPublicUrl(storagePath);
+      const { data: urlData } = sb.storage.from(GALLERY_BUCKET).getPublicUrl(storagePath);
 
       const { error: dbErr } = await sb.from("photos").insert({
         uploaded_by:  currentUser,
@@ -1195,24 +1204,29 @@ async function uploadFiles(files) {
         photo_url:    urlData.publicUrl,
         file_size:    blob.size
       });
-
       if (dbErr) throw dbErr;
 
+      done++;
     } catch (err) {
+      lastError = (err && err.message) || String(err);
       console.error("Upload failed for", file.name, err);
-      showToast(`❌ Failed: ${file.name}`);
     }
 
-    done++;
-    bar.style.width = Math.round((done / total) * 100) + "%";
-    counter.textContent = `${done} / ${total}`;
+    processed++;
+    bar.style.width = Math.round((processed / total) * 100) + "%";
+    counter.textContent = `${processed} / ${total}`;
   }
 
-  label.textContent   = done === total ? "✅ All uploaded!" : `⚠️ ${done} of ${total} uploaded`;
   counter.textContent = "";
-  setTimeout(() => wrap.classList.add("hidden"), 2500);
-
-  showToast(`📸 ${done} photo${done !== 1 ? "s" : ""} uploaded!`);
+  if (done === total) {
+    label.textContent = `✅ All ${done} uploaded!`;
+    showToast(`📸 ${done} photo${done !== 1 ? "s" : ""} uploaded!`);
+    setTimeout(() => wrap.classList.add("hidden"), 2500);
+  } else {
+    // Keep the error visible so it isn't missed
+    label.textContent = `⚠️ ${done} of ${total} uploaded. Error: ${lastError}`;
+    showToast(`❌ ${total - done} photo${total - done !== 1 ? "s" : ""} failed`);
+  }
   // Notify other person — realtime will refresh their gallery automatically
   if (done > 0) {
     await sendNotification(`${AVATARS[currentUser]} ${currentUser} uploaded ${done} photo${done !== 1 ? "s" : ""} 📸`);
@@ -1232,6 +1246,11 @@ function readFileAsDataUrl(file) {
 // ══════════════════════════════════════════════════════════
 //  SUBSCRIBE GALLERY — realtime + polling fallback
 // ══════════════════════════════════════════════════════════
+// Bulk photos live in the same (working, public) bucket as attendance photos,
+// in their own folder. The 2AM auto-delete only touches attendance rows, not these.
+const GALLERY_BUCKET = "attendance-photos";
+const GALLERY_PREFIX = "gallery/";
+
 let _galleryPollTimer = null;
 let _gallerySignature = null;
 
@@ -1278,8 +1297,7 @@ async function loadGallery() {
     grid.innerHTML = `<div class="empty-photos">
       <span style="font-size:28px;opacity:.4">⚙️</span>
       <p style="font-family:Lora,serif;font-size:13px;color:#9a7855">
-        <b>Setup needed:</b> Run the SQL in <code>supabase-setup.sql</code>
-        and create a public Storage bucket named <b>gallery-photos</b>.
+        <b>Couldn't load photos:</b> ${escHtml(error.message || "")}
       </p></div>`;
     console.error("photos table error:", error);
     return;
@@ -1397,7 +1415,7 @@ async function deletePhoto(id, storagePath) {
   if (!confirm("Delete this photo? This cannot be undone.")) return;
 
   const { error: stErr } = await sb.storage
-    .from("gallery-photos")
+    .from(GALLERY_BUCKET)
     .remove([storagePath]);
   if (stErr) console.warn("Storage delete error:", stErr);
 
@@ -1417,7 +1435,7 @@ async function deleteSelectedPhotos() {
   const ids      = toDelete.map(p => p.id);
 
   if (paths.length) {
-    const { error: stErr } = await sb.storage.from("gallery-photos").remove(paths);
+    const { error: stErr } = await sb.storage.from(GALLERY_BUCKET).remove(paths);
     if (stErr) console.warn("Storage delete error:", stErr);
   }
 
