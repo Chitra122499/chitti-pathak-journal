@@ -1,0 +1,9 @@
+// Cloudflare Workers config for the diary.
+// The build command (node inject-config.js) creates ./dist; only that folder is published.
+{
+  "name": "chitti-pathak-journal",
+  "compatibility_date": "2025-06-01",
+  "assets": {
+    "directory": "./dist"
+  }
+}
