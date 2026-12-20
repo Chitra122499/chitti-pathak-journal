@@ -105,30 +105,32 @@ function enterApp() {
   document.getElementById("login-screen").classList.remove("active");
   document.getElementById("app-screen").classList.add("active");
 
-  document.getElementById("header-user").textContent = AVATARS[currentUser] + " " + currentUser;
-  document.getElementById("header-date").textContent = formatDisplayDate(todayKey);
+  // Header / cover strip
+  document.getElementById("header-user").textContent    = AVATARS[currentUser] + " " + currentUser;
+  document.getElementById("diary-date-display").textContent = formatDisplayDate(todayKey);
 
-  document.getElementById("my-journal-avatar").textContent    = AVATARS[currentUser];
-  document.getElementById("my-journal-name").textContent      = currentUser;
-  document.getElementById("their-journal-avatar").textContent = AVATARS[otherUser];
-  document.getElementById("their-journal-name").textContent   = otherUser;
+  // Page author strips
+  document.getElementById("my-page-avatar").textContent    = AVATARS[currentUser];
+  document.getElementById("my-page-name").textContent      = currentUser;
+  document.getElementById("their-page-avatar").textContent = AVATARS[otherUser];
+  document.getElementById("their-page-name").textContent   = otherUser;
 
-  document.getElementById("my-att-header").innerHTML =
-    `<span style="font-size:26px">${AVATARS[currentUser]}</span>
-     <span class="att-col-name">${currentUser}</span>
-     <span class="att-col-you">You</span>`;
-  document.getElementById("their-att-header").innerHTML =
-    `<span style="font-size:26px">${AVATARS[otherUser]}</span>
-     <span class="att-col-name">${otherUser}</span>`;
-
-  document.getElementById("att-date-strip").textContent = "📅 " + formatDisplayDate(todayKey);
-
-  // Set book page dates
+  // Corner dates on pages
   const bookDate = formatDisplayDate(todayKey);
-  const bdL = document.getElementById("book-date-left");
-  const bdR = document.getElementById("book-date-right");
+  const bdL = document.getElementById("dpage-date-left");
+  const bdR = document.getElementById("dpage-date-right");
   if (bdL) bdL.textContent = bookDate;
   if (bdR) bdR.textContent = bookDate;
+
+  // Also keep my-journal-avatar/name in sync for reactions display
+  const mja = document.getElementById("my-journal-avatar");
+  const mjn = document.getElementById("my-journal-name");
+  const tja = document.getElementById("their-journal-avatar");
+  const tjn = document.getElementById("their-journal-name");
+  if (mja) mja.textContent = AVATARS[currentUser];
+  if (mjn) mjn.textContent = currentUser;
+  if (tja) tja.textContent = AVATARS[otherUser];
+  if (tjn) tjn.textContent = otherUser;
 
   checkLockedUI();
   setInterval(checkLockedUI, 60000);
@@ -141,8 +143,8 @@ function enterApp() {
   subscribeJournal();
   subscribeNotifications();
   loadFavourites();
+  loadGallery();
 
-  // Init OneSignal push notifications
   initPushNotifications();
 }
 
@@ -258,14 +260,9 @@ async function sendPushToOther(title, message) {
   }
 }
 
-// ── TABS ─────────────────────────────────────────────────
+// ── TABS (no longer used — single diary page) ────────────
 function switchTab(name) {
-  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-  document.querySelectorAll(".tab-content").forEach(c => c.classList.remove("active"));
-  document.getElementById("tab-" + name).classList.add("active");
-  document.getElementById("tab-content-" + name).classList.add("active");
-  if (name === "favourites") loadFavourites();
-  if (name === "photos")     loadGallery();
+  // kept for compatibility; no-op in new single-page layout
 }
 
 // ── LOCATION ──────────────────────────────────────────────
@@ -889,11 +886,12 @@ async function favouriteTheirJournal() {
 }
 
 // ══════════════════════════════════════════════════════════
-//  FAVOURITES TAB
+//  FAVOURITES (compact, embedded in right diary page)
 // ══════════════════════════════════════════════════════════
 async function loadFavourites() {
   const grid = document.getElementById("favourites-grid");
-  grid.innerHTML = `<div class="empty-favourites"><span>⏳</span><p>Loading...</p></div>`;
+  if (!grid) return;
+  grid.innerHTML = `<div class="empty-favourites-sm">⏳ Loading…</div>`;
 
   const { data, error } = await sb.from("favourites")
     .select("*")
@@ -901,20 +899,20 @@ async function loadFavourites() {
     .order("created_at", { ascending: false });
 
   if (error || !data || !data.length) {
-    grid.innerHTML = `<div class="empty-favourites"><span>⭐</span><p>Nothing saved yet. Use the ⭐ button on photos or entries.</p></div>`;
+    grid.innerHTML = `<div class="empty-favourites-sm">⭐ Nothing starred yet.</div>`;
     return;
   }
 
   grid.innerHTML = data.map(function (item) {
     if (item.kind === "att_photo") {
-      const label = item.att_type === "checkin" ? "🟢 Check In" : "🔴 Check Out";
+      const label = item.att_type === "checkin" ? "🟢 Day In" : "🔴 Day Out";
       return `<div class="fav-card">
         <img src="${item.photo_url}" loading="lazy" />
         <div class="fav-card-body">
           <div class="fav-card-author">${AVATARS[item.from_user]||""} ${escHtml(item.from_user)} · ${label}</div>
           <div class="fav-card-date">${formatDisplayDate(item.day_key)}</div>
           ${item.time_str ? `<div class="fav-card-meta">🕐 ${escHtml(item.time_str)}</div>` : ""}
-          <a href="${item.photo_url}" download="${escHtml(item.from_user)}-${item.att_type}-${item.day_key}.jpg" class="btn-text" target="_blank">⬇ Download</a>
+          <a href="${item.photo_url}" download="${escHtml(item.from_user)}-${item.att_type}-${item.day_key}.jpg" class="btn-text" target="_blank">⬇ Save</a>
         </div></div>`;
     } else {
       return `<div class="fav-card">
