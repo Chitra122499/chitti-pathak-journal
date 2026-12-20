@@ -35,7 +35,7 @@ function updateDateDisplay() {
   // Nav label
   const lbl = document.getElementById("dpnav-label");
   if (lbl) {
-    const yesterday = new Date(getNowIST().getTime() - 86400000).toISOString().slice(0,10);
+    const yesterday = shiftDayKey(todayKey, -1);
     if (isToday)           lbl.textContent = "Today";
     else if (viewKey === yesterday) lbl.textContent = "Yesterday";
     else                   lbl.textContent = formatDisplayDate(viewKey).split(",")[0]; // just weekday
@@ -49,21 +49,33 @@ function updateDateDisplay() {
   checkLockedUI();
 }
 
-function goDay(delta) {
+// Add days to a "YYYY-MM-DD" key without timezone drift
+function shiftDayKey(key, delta) {
+  const [y, m, d] = key.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + delta));
+  return dt.toISOString().slice(0, 10);
+}
+
+function turnPage(dir) {
   const pages = document.getElementById("diary-pages");
-  const dir   = delta > 0 ? "turn-forward" : "turn-back";
-
-  // Animate page turn
+  if (!pages) return;
+  pages.classList.remove("turn-forward", "turn-back");
+  void pages.offsetWidth; // restart animation
   pages.classList.add(dir);
-  pages.addEventListener("animationend", function handler() {
+  pages.addEventListener("animationend", function () {
     pages.classList.remove(dir);
-    pages.removeEventListener("animationend", handler);
   }, { once: true });
+}
 
-  // Shift the view date
-  const [y, m, d] = viewKey.split("-").map(Number);
-  const newDate   = new Date(y, m - 1, d + delta);
-  viewKey = newDate.toISOString().slice(0, 10);
+function goDay(delta) {
+  const target = shiftDayKey(viewKey, delta);
+  if (target > todayKey) return;          // no future pages
+  showDay(target, delta > 0 ? "turn-forward" : "turn-back");
+}
+
+function showDay(key, dir) {
+  viewKey = key;
+  turnPage(dir);
 
   updateDateDisplay();
   clearPageContent();
@@ -236,6 +248,7 @@ function enterApp() {
 
   checkLockedUI();
   setInterval(checkLockedUI, 60000);
+  setInterval(checkNewDay, 30000);
   setInterval(runAutoDelete, 60000);
   runAutoDelete();
 
@@ -249,6 +262,22 @@ function enterApp() {
   subscribeGallery();
 
   initPushNotifications();
+}
+
+// When the diary day rolls over while the app is open, turn to a fresh page
+function checkNewDay() {
+  const newKey = getJournalDayKey();
+  if (newKey === todayKey) return;
+  const wasOnToday = viewKey === todayKey;
+  todayKey = newKey;
+  subscribeAttendance();   // channels are filtered per day
+  subscribeJournal();
+  if (wasOnToday) {
+    showDay(todayKey, "turn-forward");
+    showToast("📖 A new day, a new page");
+  } else {
+    updateDateDisplay();
+  }
 }
 
 function checkLockedUI() {
@@ -625,7 +654,7 @@ function retakePhoto(type) {
 }
 
 async function markReachedHome() {
-  const btn = document.querySelector("#my-home-idle .att-action-btn");
+  const btn = document.querySelector("#my-home-idle .att-snap-btn");
   btn.innerHTML = '<span class="spinner"></span>';
   btn.disabled  = true;
   const timeStr = nowTimeStr();
@@ -655,7 +684,7 @@ async function markReachedHome() {
     showToast("🏠 Reached home marked!");
   } catch (err) {
     showToast("❌ Save failed.");
-    btn.innerHTML = "🏠 I'm Home!";
+    btn.innerHTML = '<div class="att-snap-btn-inner"><span>🏠</span><span>I\'m Home</span></div>';
     btn.disabled  = false;
   }
 }
@@ -1204,6 +1233,7 @@ function readFileAsDataUrl(file) {
 //  SUBSCRIBE GALLERY — realtime + polling fallback
 // ══════════════════════════════════════════════════════════
 let _galleryPollTimer = null;
+let _gallerySignature = null;
 
 function subscribeGallery() {
   // Realtime channel
@@ -1235,7 +1265,7 @@ async function loadGallery() {
   if (!grid) return;
 
   // Only show loading state on first load (grid is currently empty)
-  if (!galleryPhotos.length) {
+  if (_gallerySignature === null) {
     grid.innerHTML = `<div class="empty-photos"><span style="font-size:28px;opacity:.4">⏳</span><p>Loading…</p></div>`;
   }
 
@@ -1255,9 +1285,15 @@ async function loadGallery() {
     return;
   }
 
-  galleryPhotos = data || [];
-  selectedPhotoIds.clear();
-  updateSelectBar();
+  const rows = data || [];
+  const signature = rows.map(p => p.id).join(",");
+  if (signature === _gallerySignature && grid.querySelector(".photo-card")) return; // nothing changed
+  _gallerySignature = signature;
+
+  galleryPhotos = rows;
+  // Keep selection for photos that still exist
+  const stillThere = new Set(rows.map(p => p.id));
+  selectedPhotoIds.forEach(id => { if (!stillThere.has(id)) selectedPhotoIds.delete(id); });
 
   const zipBtn = document.getElementById("btn-download-zip");
   if (zipBtn) zipBtn.disabled = galleryPhotos.length === 0;
@@ -1291,6 +1327,13 @@ async function loadGallery() {
       </div>
     </div>`;
   }).join("");
+
+  // Re-apply selection after redraw
+  selectedPhotoIds.forEach(id => {
+    const card = document.getElementById("pcard-" + id);
+    if (card) card.classList.add("selected");
+  });
+  updateSelectBar();
 }
 
 // ══════════════════════════════════════════════════════════
