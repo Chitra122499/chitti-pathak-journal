@@ -5,15 +5,34 @@
 const fs   = require("fs");
 const path = require("path");
 
-const required = ["SUPABASE_URL", "SUPABASE_ANON", "ONESIGNAL_APP_ID", "ONESIGNAL_API_KEY"];
-const missing  = required.filter(name => !process.env[name]);
-if (missing.length) {
-  // Fail the build so a broken site is never published; the last good version stays live.
-  console.error("Missing environment variables: " + missing.join(", "));
-  process.exit(1);
+// Tidy a pasted value: trim spaces/newlines and strip surrounding quotes
+const clean = v => String(v || "").trim().replace(/^["']+|["']+$/g, "").trim();
+
+const env = {};
+for (const name of ["SUPABASE_URL", "SUPABASE_ANON", "ONESIGNAL_APP_ID", "ONESIGNAL_API_KEY", "PIN_CHITTI", "PIN_PATHAK"]) {
+  env[name] = clean(process.env[name]);
 }
 
-const env = process.env;
+// Each value must look right, otherwise the build stops and the last good version stays live.
+const rules = {
+  SUPABASE_URL:      [/^https:\/\/[a-z0-9]+\.supabase\.co\/?$/, "should look like https://xxxx.supabase.co (paste it once, nothing else)"],
+  SUPABASE_ANON:     [/^eyJ[\w-]+\.[\w-]+\.[\w-]+$/,             "should be one long key starting with eyJ, with exactly two dots, no quotes, + signs or spaces"],
+  ONESIGNAL_APP_ID:  [/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "should look like 050a183b-xxxx-xxxx-xxxx-xxxxxxxxxxxx"],
+  ONESIGNAL_API_KEY: [/^os_v2_app_[a-z0-9]+$/,                   "should be one key starting with os_v2_app_, no quotes, + signs or spaces"]
+};
+const problems = [];
+for (const [name, [pattern, hint]] of Object.entries(rules)) {
+  if (!env[name])                     problems.push(`${name} is missing`);
+  else if (!pattern.test(env[name]))  problems.push(`${name} looks wrong (${env[name].length} characters): ${hint}`);
+}
+for (const name of ["PIN_CHITTI", "PIN_PATHAK"]) {
+  if (env[name] && !/^\d{4,6}$/.test(env[name])) problems.push(`${name} should be 4 to 6 digits`);
+}
+if (problems.length) {
+  console.error("Build stopped. Fix these in Settings > Build > Build variables and secrets:\n - " + problems.join("\n - "));
+  process.exit(1);
+}
+env.SUPABASE_URL = env.SUPABASE_URL.replace(/\/$/, "");
 const js  = s => JSON.stringify(String(s));
 
 const config =

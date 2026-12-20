@@ -136,7 +136,17 @@ function clearPageContent() {
 
 // ── BOOT ─────────────────────────────────────────────────
 window.addEventListener("load", function () {
-  sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON);
+  try {
+    sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON);
+  } catch (err) {
+    console.error("Supabase setup failed:", err);
+    const msg = document.createElement("div");
+    msg.className = "notif-banner";
+    msg.style.zIndex = "99999";
+    msg.textContent = "⚠️ The diary can't connect to its database. The site settings (SUPABASE_URL / SUPABASE_ANON) need fixing.";
+    document.body.appendChild(msg);
+    return;
+  }
 
   // Toast
   if (!document.getElementById("toast")) {
