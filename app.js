@@ -144,6 +144,7 @@ function enterApp() {
   subscribeNotifications();
   loadFavourites();
   loadGallery();
+  subscribeGallery();
 
   initPushNotifications();
 }
@@ -836,6 +837,8 @@ async function saveJournal() {
   if (error) { showToast("❌ Save failed."); console.error(error); return; }
   document.getElementById("my-journal-saved").classList.remove("hidden");
   showToast("✍️ Entry saved!");
+  // Notify other person that diary was updated
+  await sendNotification(`${AVATARS[currentUser]} ${currentUser} wrote in the diary ✍️`);
 }
 
 async function reactToJournal(emoji) {
@@ -1083,6 +1086,10 @@ async function uploadFiles(files) {
   setTimeout(() => wrap.classList.add("hidden"), 2500);
 
   showToast(`📸 ${done} photo${done !== 1 ? "s" : ""} uploaded!`);
+  // Notify other person — realtime will refresh their gallery automatically
+  if (done > 0) {
+    await sendNotification(`${AVATARS[currentUser]} ${currentUser} uploaded ${done} photo${done !== 1 ? "s" : ""} 📸`);
+  }
   loadGallery();
 }
 
@@ -1093,6 +1100,22 @@ function readFileAsDataUrl(file) {
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
+}
+
+// ══════════════════════════════════════════════════════════
+//  SUBSCRIBE GALLERY — realtime for both users
+// ══════════════════════════════════════════════════════════
+function subscribeGallery() {
+  sb.channel("gallery-photos-changes")
+    .on("postgres_changes", {
+      event:  "*",          // INSERT, UPDATE, DELETE
+      schema: "public",
+      table:  "photos"
+    }, function () {
+      // Any change to photos table — reload gallery for both users
+      loadGallery();
+    })
+    .subscribe();
 }
 
 // ══════════════════════════════════════════════════════════
