@@ -1,0 +1,25 @@
+# Free Supabase projects pause after 7 days without activity.
+# This reads one row twice a week so the diary's database never goes to sleep.
+# Needs two repository secrets: SUPABASE_URL and SUPABASE_ANON
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: "0 3 * * 1,4"   # Mondays and Thursdays, 03:00 UTC
+  workflow_dispatch:        # lets you run it by hand from the Actions tab
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read one row from Supabase
+        env:
+          SUPABASE_URL:  ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON: ${{ secrets.SUPABASE_ANON }}
+        run: |
+          status=$(curl -s -o /dev/null -w "%{http_code}" \
+            "$SUPABASE_URL/rest/v1/journal?select=id&limit=1" \
+            -H "apikey: $SUPABASE_ANON" \
+            -H "Authorization: Bearer $SUPABASE_ANON")
+          echo "Supabase responded with HTTP $status"
+          test "$status" = "200"

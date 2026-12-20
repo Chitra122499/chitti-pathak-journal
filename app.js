@@ -239,6 +239,8 @@ function enterApp() {
   todayKey  = getJournalDayKey();
   viewKey   = todayKey;   // start on today
 
+  const intro = document.getElementById("intro-screen");
+  if (intro) { intro.classList.remove("active"); intro.style.display = "none"; }
   document.getElementById("login-screen").classList.remove("active");
   document.getElementById("app-screen").classList.add("active");
 
@@ -403,7 +405,7 @@ async function sendPushToOther(title, message) {
         ios_sound:          "default",
         android_sound:      "default",
         android_channel_id: "",
-        url:                "https://infinitdragoste.netlify.app/"
+        url:                location.origin + "/"
       })
     });
   } catch (err) {
