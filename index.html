@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/exifr/dist/lite.umd.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <!-- OneSignal SDK -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script src="supabase-config.js"></script>
@@ -69,6 +70,9 @@
       </button>
       <button class="tab-btn" onclick="switchTab('favourites')" id="tab-favourites">
         ❤️ Favourites
+      </button>
+      <button class="tab-btn" onclick="switchTab('photos')" id="tab-photos">
+        🖼️ Photos
       </button>
     </nav>
 
@@ -406,6 +410,66 @@
         </div>
       </div>
     </div>
+
+    <!-- ── TAB: PHOTOS ── -->
+    <div id="tab-content-photos" class="tab-content">
+
+      <div class="photos-header">
+        <div class="photos-header-top">
+          <div>
+            <h2>🖼️ Our Photos</h2>
+            <p>Upload as many pictures as you like — shared between both of you</p>
+          </div>
+          <button class="btn-download-zip" id="btn-download-zip" onclick="downloadAllAsZip()" disabled>
+            <span class="zip-icon">📦</span> Download ZIP
+          </button>
+        </div>
+
+        <!-- Upload drop zone -->
+        <div class="upload-zone" id="upload-zone"
+             ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)"
+             onclick="document.getElementById('bulk-file-input').click()">
+          <div class="upload-zone-inner">
+            <span class="upload-zone-icon">📁</span>
+            <p class="upload-zone-title">Drop photos here or tap to browse</p>
+            <p class="upload-zone-hint">JPG, PNG, HEIC, WEBP · Multiple files allowed</p>
+          </div>
+        </div>
+        <input type="file" id="bulk-file-input" accept="image/*" multiple style="display:none"
+               onchange="handleBulkFileSelect(event)" />
+
+        <!-- Upload progress bar (hidden until upload starts) -->
+        <div id="upload-progress-wrap" class="upload-progress-wrap hidden">
+          <div class="upload-progress-info">
+            <span id="upload-progress-label">Uploading…</span>
+            <span id="upload-progress-count"></span>
+          </div>
+          <div class="upload-progress-track">
+            <div class="upload-progress-bar" id="upload-progress-bar"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Selection toolbar (shows when photos are checked) -->
+      <div id="photos-select-bar" class="photos-select-bar hidden">
+        <span id="photos-select-count">0 selected</span>
+        <div class="photos-select-actions">
+          <button class="btn-select-all" onclick="toggleSelectAll()">Select All</button>
+          <button class="btn-zip-selected" onclick="downloadSelectedAsZip()">📦 ZIP Selected</button>
+          <button class="btn-delete-selected" onclick="deleteSelectedPhotos()">🗑 Delete</button>
+          <button class="btn-cancel-select" onclick="clearSelection()">✕ Cancel</button>
+        </div>
+      </div>
+
+      <!-- Photo grid -->
+      <div id="photos-grid" class="photos-grid">
+        <div class="empty-photos">
+          <span>🖼️</span>
+          <p>No photos yet. Upload some above!</p>
+        </div>
+      </div>
+
+    </div><!-- end photos tab -->
 
   </div><!-- end app-screen -->
 

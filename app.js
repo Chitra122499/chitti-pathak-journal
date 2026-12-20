@@ -265,6 +265,7 @@ function switchTab(name) {
   document.getElementById("tab-" + name).classList.add("active");
   document.getElementById("tab-content-" + name).classList.add("active");
   if (name === "favourites") loadFavourites();
+  if (name === "photos")     loadGallery();
 }
 
 // ── LOCATION ──────────────────────────────────────────────
@@ -972,3 +973,404 @@ function escHtml(str) {
     .replace(/&/g,"&amp;").replace(/</g,"&lt;")
     .replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
+
+// ══════════════════════════════════════════════════════════
+//  PHOTOS TAB  —  bulk upload, gallery, ZIP download
+// ══════════════════════════════════════════════════════════
+
+// ── State ─────────────────────────────────────────────────
+let galleryPhotos    = [];   // full list fetched from DB
+let selectedPhotoIds = new Set();
+
+// ══════════════════════════════════════════════════════════
+//  DRAG & DROP
+// ══════════════════════════════════════════════════════════
+function onDragOver(e) {
+  e.preventDefault();
+  document.getElementById("upload-zone").classList.add("drag-over");
+}
+
+function onDragLeave(e) {
+  document.getElementById("upload-zone").classList.remove("drag-over");
+}
+
+function onDrop(e) {
+  e.preventDefault();
+  document.getElementById("upload-zone").classList.remove("drag-over");
+  const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith("image/"));
+  if (files.length) uploadFiles(files);
+}
+
+function handleBulkFileSelect(e) {
+  const files = Array.from(e.target.files);
+  e.target.value = "";          // allow re-selecting the same files
+  if (files.length) uploadFiles(files);
+}
+
+// ══════════════════════════════════════════════════════════
+//  UPLOAD
+// ══════════════════════════════════════════════════════════
+async function uploadFiles(files) {
+  if (!files.length) return;
+
+  const wrap    = document.getElementById("upload-progress-wrap");
+  const bar     = document.getElementById("upload-progress-bar");
+  const label   = document.getElementById("upload-progress-label");
+  const counter = document.getElementById("upload-progress-count");
+
+  wrap.classList.remove("hidden");
+  bar.style.width = "0%";
+
+  let done = 0;
+  const total = files.length;
+
+  for (const file of files) {
+    label.textContent   = `Uploading "${file.name}"…`;
+    counter.textContent = `${done} / ${total}`;
+
+    try {
+      // Compress before upload (max 1200px wide, quality 0.82)
+      const dataUrl    = await readFileAsDataUrl(file);
+      const compressed = await compressImage(dataUrl, 1200, 0.82);
+      const blob       = dataUrlToBlob(compressed);
+
+      const safeName   = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const storagePath = `${currentUser}/${Date.now()}_${safeName}`;
+
+      const { error: uploadErr } = await sb.storage
+        .from("gallery-photos")
+        .upload(storagePath, blob, { contentType: "image/jpeg", upsert: false });
+
+      if (uploadErr) {
+        if (uploadErr.message && uploadErr.message.includes("Bucket not found")) {
+          showToast("⚙️ Create the 'gallery-photos' bucket in Supabase first!");
+          wrap.classList.add("hidden");
+          return;
+        }
+        throw uploadErr;
+      }
+
+      const { data: urlData } = sb.storage
+        .from("gallery-photos")
+        .getPublicUrl(storagePath);
+
+      const { error: dbErr } = await sb.from("photos").insert({
+        uploaded_by:  currentUser,
+        file_name:    safeName,
+        storage_path: storagePath,
+        photo_url:    urlData.publicUrl,
+        file_size:    blob.size
+      });
+
+      if (dbErr) throw dbErr;
+
+    } catch (err) {
+      console.error("Upload failed for", file.name, err);
+      showToast(`❌ Failed: ${file.name}`);
+    }
+
+    done++;
+    bar.style.width = Math.round((done / total) * 100) + "%";
+    counter.textContent = `${done} / ${total}`;
+  }
+
+  label.textContent   = done === total ? "✅ All uploaded!" : `⚠️ ${done} of ${total} uploaded`;
+  counter.textContent = "";
+  setTimeout(() => wrap.classList.add("hidden"), 2500);
+
+  showToast(`📸 ${done} photo${done !== 1 ? "s" : ""} uploaded!`);
+  loadGallery();
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload  = e => resolve(e.target.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+// ══════════════════════════════════════════════════════════
+//  LOAD GALLERY
+// ══════════════════════════════════════════════════════════
+async function loadGallery() {
+  const grid = document.getElementById("photos-grid");
+  grid.innerHTML = `<div class="empty-photos"><span>⏳</span><p>Loading…</p></div>`;
+
+  const { data, error } = await sb
+    .from("photos")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    // Table likely doesn't exist yet — show setup reminder
+    grid.innerHTML = `<div class="empty-photos"><span>⚙️</span>
+      <p><b>One-time setup needed.</b><br>
+      Run the SQL in <code>supabase-setup.sql</code> and create a public storage bucket named <b>gallery-photos</b> in your Supabase dashboard.</p></div>`;
+    console.error("photos table error:", error);
+    return;
+  }
+
+  galleryPhotos = data || [];
+  selectedPhotoIds.clear();
+  updateSelectBar();
+
+  if (!galleryPhotos.length) {
+    grid.innerHTML = `<div class="empty-photos"><span>🖼️</span><p>No photos yet. Upload some above!</p></div>`;
+    document.getElementById("btn-download-zip").disabled = true;
+    return;
+  }
+
+  document.getElementById("btn-download-zip").disabled = false;
+
+  grid.innerHTML = galleryPhotos.map(p => `
+    <div class="photo-card" id="pcard-${p.id}"
+         onclick="toggleSelect(${p.id})">
+      <img src="${p.photo_url}" loading="lazy" alt="${escHtml(p.file_name)}" />
+      <div class="photo-card-check"></div>
+      <div class="photo-card-overlay">
+        <div class="photo-card-meta">
+          <span class="photo-card-name">${escHtml(p.file_name)}</span>
+          <span class="photo-card-by">${AVATARS[p.uploaded_by] || ""} ${escHtml(p.uploaded_by)}</span>
+        </div>
+        <div class="photo-card-actions">
+          <button class="photo-action-btn" title="View full size"
+                  onclick="event.stopPropagation(); openLightbox(${p.id})">🔍</button>
+          <a class="photo-action-btn" href="${p.photo_url}"
+             download="${escHtml(p.file_name)}" target="_blank"
+             onclick="event.stopPropagation()" title="Download">⬇</a>
+          ${p.uploaded_by === currentUser
+            ? `<button class="photo-action-btn delete" title="Delete"
+                       onclick="event.stopPropagation(); deletePhoto(${p.id}, '${escHtml(p.storage_path)}')">🗑</button>`
+            : ""}
+        </div>
+      </div>
+    </div>`).join("");
+}
+
+// ══════════════════════════════════════════════════════════
+//  SELECTION
+// ══════════════════════════════════════════════════════════
+function toggleSelect(id) {
+  if (selectedPhotoIds.has(id)) {
+    selectedPhotoIds.delete(id);
+    document.getElementById("pcard-" + id).classList.remove("selected");
+  } else {
+    selectedPhotoIds.add(id);
+    document.getElementById("pcard-" + id).classList.add("selected");
+  }
+  updateSelectBar();
+}
+
+function toggleSelectAll() {
+  const allSelected = selectedPhotoIds.size === galleryPhotos.length;
+  if (allSelected) {
+    clearSelection();
+  } else {
+    galleryPhotos.forEach(p => {
+      selectedPhotoIds.add(p.id);
+      const card = document.getElementById("pcard-" + p.id);
+      if (card) card.classList.add("selected");
+    });
+    updateSelectBar();
+  }
+}
+
+function clearSelection() {
+  selectedPhotoIds.forEach(id => {
+    const card = document.getElementById("pcard-" + id);
+    if (card) card.classList.remove("selected");
+  });
+  selectedPhotoIds.clear();
+  updateSelectBar();
+}
+
+function updateSelectBar() {
+  const bar   = document.getElementById("photos-select-bar");
+  const count = document.getElementById("photos-select-count");
+  const selBtn = bar.querySelector(".btn-select-all");
+
+  if (selectedPhotoIds.size > 0) {
+    bar.classList.remove("hidden");
+    count.textContent = `${selectedPhotoIds.size} selected`;
+    if (selBtn) {
+      selBtn.textContent = selectedPhotoIds.size === galleryPhotos.length
+        ? "Deselect All" : "Select All";
+    }
+  } else {
+    bar.classList.add("hidden");
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+//  DELETE
+// ══════════════════════════════════════════════════════════
+async function deletePhoto(id, storagePath) {
+  if (!confirm("Delete this photo? This cannot be undone.")) return;
+
+  const { error: stErr } = await sb.storage
+    .from("gallery-photos")
+    .remove([storagePath]);
+  if (stErr) console.warn("Storage delete error:", stErr);
+
+  const { error: dbErr } = await sb.from("photos").delete().eq("id", id);
+  if (dbErr) { showToast("❌ Delete failed"); console.error(dbErr); return; }
+
+  showToast("🗑 Photo deleted");
+  loadGallery();
+}
+
+async function deleteSelectedPhotos() {
+  if (!selectedPhotoIds.size) return;
+  if (!confirm(`Delete ${selectedPhotoIds.size} photo${selectedPhotoIds.size !== 1 ? "s" : ""}? This cannot be undone.`)) return;
+
+  const toDelete = galleryPhotos.filter(p => selectedPhotoIds.has(p.id));
+  const paths    = toDelete.map(p => p.storage_path);
+  const ids      = toDelete.map(p => p.id);
+
+  if (paths.length) {
+    const { error: stErr } = await sb.storage.from("gallery-photos").remove(paths);
+    if (stErr) console.warn("Storage delete error:", stErr);
+  }
+
+  const { error: dbErr } = await sb.from("photos").delete().in("id", ids);
+  if (dbErr) { showToast("❌ Delete failed"); console.error(dbErr); return; }
+
+  showToast(`🗑 ${ids.length} photo${ids.length !== 1 ? "s" : ""} deleted`);
+  loadGallery();
+}
+
+// ══════════════════════════════════════════════════════════
+//  ZIP DOWNLOAD
+// ══════════════════════════════════════════════════════════
+async function downloadAllAsZip() {
+  if (!galleryPhotos.length) return;
+  await buildAndDownloadZip(galleryPhotos, "our-photos.zip");
+}
+
+async function downloadSelectedAsZip() {
+  const subset = galleryPhotos.filter(p => selectedPhotoIds.has(p.id));
+  if (!subset.length) return;
+  await buildAndDownloadZip(subset, "selected-photos.zip");
+}
+
+async function buildAndDownloadZip(photos, zipName) {
+  const btn   = document.getElementById("btn-download-zip");
+  const wrap  = document.getElementById("upload-progress-wrap");
+  const bar   = document.getElementById("upload-progress-bar");
+  const label = document.getElementById("upload-progress-label");
+  const counter = document.getElementById("upload-progress-count");
+
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Building ZIP…'; }
+  wrap.classList.remove("hidden");
+  bar.style.width = "0%";
+
+  const zip   = new JSZip();
+  const total = photos.length;
+  let done    = 0;
+  const usedNames = {};
+
+  for (const photo of photos) {
+    label.textContent   = `Fetching "${photo.file_name}"…`;
+    counter.textContent = `${done} / ${total}`;
+
+    try {
+      const resp = await fetch(photo.photo_url);
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const blob = await resp.blob();
+
+      // Deduplicate file names inside the ZIP
+      let name = photo.file_name;
+      if (usedNames[name] !== undefined) {
+        usedNames[name]++;
+        const dot = name.lastIndexOf(".");
+        name = dot > -1
+          ? name.slice(0, dot) + `_${usedNames[photo.file_name]}` + name.slice(dot)
+          : name + `_${usedNames[photo.file_name]}`;
+      } else {
+        usedNames[name] = 0;
+      }
+
+      zip.file(name, blob);
+    } catch (err) {
+      console.error("ZIP fetch failed for", photo.file_name, err);
+    }
+
+    done++;
+    bar.style.width = Math.round((done / total) * 100) + "%";
+    counter.textContent = `${done} / ${total}`;
+  }
+
+  label.textContent   = "📦 Compressing…";
+  counter.textContent = "";
+
+  const content = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
+
+  // Trigger download
+  const url  = URL.createObjectURL(content);
+  const link = document.createElement("a");
+  link.href     = url;
+  link.download = zipName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+
+  label.textContent = "✅ ZIP ready!";
+  setTimeout(() => wrap.classList.add("hidden"), 2500);
+
+  if (btn) { btn.disabled = false; btn.innerHTML = '<span class="zip-icon">📦</span> Download ZIP'; }
+  showToast(`📦 ZIP downloaded (${done} photo${done !== 1 ? "s" : ""})`);
+}
+
+// ══════════════════════════════════════════════════════════
+//  LIGHTBOX
+// ══════════════════════════════════════════════════════════
+function openLightbox(id) {
+  const photo = galleryPhotos.find(p => p.id === id);
+  if (!photo) return;
+
+  // Build lightbox if not present
+  let lb = document.getElementById("photo-lightbox");
+  if (!lb) {
+    lb = document.createElement("div");
+    lb.id = "photo-lightbox";
+    lb.className = "photo-lightbox hidden";
+    lb.innerHTML = `
+      <div class="lightbox-inner">
+        <button class="lightbox-close" onclick="closeLightbox()">✕</button>
+        <img id="lightbox-img" src="" alt="" />
+        <div id="lightbox-caption" class="lightbox-caption"></div>
+        <div class="lightbox-actions">
+          <a id="lightbox-dl" class="lightbox-btn green" download>⬇ Download</a>
+        </div>
+      </div>`;
+    lb.addEventListener("click", function (e) {
+      if (e.target === lb) closeLightbox();
+    });
+    document.body.appendChild(lb);
+  }
+
+  document.getElementById("lightbox-img").src       = photo.photo_url;
+  document.getElementById("lightbox-img").alt       = photo.file_name;
+  document.getElementById("lightbox-caption").textContent =
+    `${AVATARS[photo.uploaded_by] || ""} ${photo.uploaded_by}  ·  ${photo.file_name}`;
+  const dlLink = document.getElementById("lightbox-dl");
+  dlLink.href     = photo.photo_url;
+  dlLink.download = photo.file_name;
+
+  lb.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+}
+
+function closeLightbox() {
+  const lb = document.getElementById("photo-lightbox");
+  if (lb) lb.classList.add("hidden");
+  document.body.style.overflow = "";
+}
+
+// Close lightbox on Escape key
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape") closeLightbox();
+});
