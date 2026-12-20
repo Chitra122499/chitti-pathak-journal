@@ -353,6 +353,12 @@ async function startCameraStream() {
     });
     const video = document.getElementById("camera-video");
     video.srcObject = cameraStream;
+    // Mirror preview for front camera so it looks natural (like a mirror)
+    if (cameraFacing === "user") {
+      video.classList.add("mirror");
+    } else {
+      video.classList.remove("mirror");
+    }
   } catch (err) {
     // Camera not available or denied — fall back to file picker
     console.warn("Camera not available:", err);
